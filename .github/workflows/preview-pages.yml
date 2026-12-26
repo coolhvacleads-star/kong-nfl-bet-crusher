@@ -1,0 +1,42 @@
+name: Publish preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: crusher-preview-pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode binary assets
+        run: |
+          set -e
+          mkdir -p _site
+          rsync -a --exclude '_site' --exclude '.git' --exclude '.github' --exclude '*.b64' ./ _site/
+          for f in $(find . -path ./_site -prune -o -path ./.git -prune -o -name '*.b64' -print); do
+            out="_site/${f#./}"
+            out="${out%.b64}"
+            mkdir -p "$(dirname "$out")"
+            base64 -d "$f" > "$out"
+            echo "decoded $f -> $out $(stat -c %s "$out") bytes"
+          done
+          touch _site/.nojekyll
+          find _site -type f -printf '%s %p\n' | sort -k2
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
